@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ドローン操縦者 模擬試験</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* カスタムスタイル */
+        html {
+            height: 100%;
+        }
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            min-height: 100%;
+            display: flex;
+            align-items: center; /* クイズ中は中央揃え */
+            justify-content: center;
+            padding: 1rem;
+            box-sizing: border-box;
+        }
+        /* 結果表示時は、コンテンツが長くなるため上揃えに変更 */
+        body.results-active {
+            align-items: flex-start;
+        }
+        .quiz-container {
+            max-width: 800px;
+            width: 100%;
+        }
+        .option-btn {
+            transition: all 0.2s ease;
+        }
+        .option-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+        .option-btn:active:not(:disabled) {
+            transform: translateY(0);
+            background-color: #e0e7ff; /* indigo-100 */
+        }
+        .review-correct {
+            border-left-color: #22c55e; /* green-500 */
+        }
+        .review-incorrect {
+            border-left-color: #ef4444; /* red-500 */
+        }
+        .user-answer {
+            background-color: #fee2e2; /* red-100 */
+            border: 1px solid #ef4444; /* red-500 */
+        }
+        .correct-answer {
+             background-color: #dcfce7; /* green-100 */
+             border: 1px solid #22c55e; /* green-500 */
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <div id="quiz-container" class="quiz-container bg-white p-6 sm:p-8 rounded-2xl shadow-lg">
+        
+        <!-- スタート画面 -->
+        <div id="start-screen">
+            <h1 class="text-2xl sm:text-3xl font-bold text-center text-gray-900 mb-4">
+                ドローン操縦者 模擬試験
+                <span class="block text-lg sm:text-xl text-blue-600 font-medium mt-2">2. 無人航空機操縦者の心得</span>
+            </h1>
+            <p class="text-center text-gray-600 mb-8">全60問からランダムで20問が出題されます。制限時間は<strong class="text-red-500">12分</strong>です。準備ができたら下のボタンを押して開始してください。</p>
+            <button id="start-btn" class="w-full bg-blue-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-blue-700 transition-colors text-lg shadow-md">
+                <i class="fas fa-play mr-2"></i>試験を開始する
+            </button>
+        </div>
+
+        <!-- クイズ画面 -->
+        <div id="quiz-screen" class="hidden">
+            <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
+                <h2 class="text-xl sm:text-2xl font-bold text-blue-700">
+                    <span id="question-number"></span>
+                </h2>
+                <div class="flex items-center gap-4">
+                    <div class="text-lg font-semibold bg-red-100 text-red-700 px-4 py-1 rounded-full">
+                        <i class="fas fa-clock"></i> 残り時間: <span id="timer-display">12:00</span>
+                    </div>
+                    <div class="text-lg font-semibold bg-gray-100 px-4 py-1 rounded-full">
+                        問題: <span id="progress-display">1 / 20</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="question-container" class="mb-6">
+                <p id="question-text" class="text-lg sm:text-xl leading-relaxed font-semibold mb-6 p-4 bg-gray-50 rounded-lg"></p>
+                <div id="options-container" class="grid grid-cols-1 gap-4">
+                    <!-- 選択肢はJSで生成 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 結果画面 -->
+        <div id="result-screen" class="hidden text-center">
+            <h1 class="text-2xl sm:text-3xl font-bold text-gray-900 mb-4">試験結果</h1>
+            <div id="time-up-message" class="hidden text-xl font-bold text-red-600 mb-4">時間切れです！</div>
+            <div class="my-8">
+                <p class="text-5xl font-bold text-blue-600 mb-2"><span id="final-score"></span> / 20</p>
+                <p class="text-lg text-gray-600">正解！</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-lg mb-8">
+                <div class="bg-gray-100 p-3 rounded-lg">
+                    <p class="text-gray-500 text-sm">解答時間</p>
+                    <p id="total-time-spent" class="font-semibold text-xl"></p>
+                </div>
+                <div class="bg-gray-100 p-3 rounded-lg">
+                    <p class="text-gray-500 text-sm">平均回答時間</p>
+                    <p id="average-time" class="font-semibold text-xl"></p>
+                </div>
+            </div>
+            <div id="result-message" class="text-xl font-medium mb-8"></div>
+            <button id="restart-btn" class="w-full bg-blue-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-blue-700 transition-colors text-lg shadow-md mb-8">
+                <i class="fas fa-redo mr-2"></i>もう一度挑戦する
+            </button>
+            
+            <!-- 解答レビューセクション -->
+            <div id="review-section" class="mt-12 text-left">
+                <h2 class="text-2xl font-bold border-b-2 pb-2 mb-6">解答の確認</h2>
+                <div id="review-container" class="space-y-6">
+                    <!-- レビュー内容はJSで生成 -->
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM要素の取得
+        const startScreen = document.getElementById('start-screen');
+        const quizScreen = document.getElementById('quiz-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+
+        const questionNumberEl = document.getElementById('question-number');
+        const progressDisplay = document.getElementById('progress-display');
+        const questionTextEl = document.getElementById('question-text');
+        const optionsContainer = document.getElementById('options-container');
+        
+        const finalScoreEl = document.getElementById('final-score');
+        const resultMessageEl = document.getElementById('result-message');
+        const timerDisplay = document.getElementById('timer-display');
+        const timeUpMessage = document.getElementById('time-up-message');
+        const totalTimeSpentEl = document.getElementById('total-time-spent');
+        const averageTimeEl = document.getElementById('average-time');
+        const reviewContainer = document.getElementById('review-container');
+        
+        // CSVデータ (60問)
+        const csvData = `
+"問番号","問題文","選択肢1","選択肢2","選択肢3","正答番号","解説"
+1,"操縦者の自覚として、最も不適切なものはどれか。", "自身の知識と能力に裏付けられた的確な判断を行うこと。", "あらゆる状況下で、常に人の安全を守ることを第一に考えること。", "危険な状況を乗り切る技術を優先して身に付けること。",3,"危険な状況を乗り切ることよりも、危険を事前に回避することの方が重要であるとされています。安全を最優先する姿勢が求められます。"
+2,"技能証明の保有者が複数いる場合、飛行前にすべきことで正しいものはどれか。", "最も経験豊富な者が自動的に操縦者となる。", "誰がその飛行の操縦者なのかを明確にしておく。", "飛行中に状況に応じて操縦者を交代する。",2,"複数の技能証明保有者がいる場合は、飛行前に誰が操縦者なのかを明確に役割分担しておく必要があります。"
+3,"事故を起こした際に操縦者が負う可能性がある法的責任として、含まれないものはどれか。", "刑事責任", "民事責任", "社会的責任",3,"事故を起こした場合、操縦者は「刑事責任」「民事責任」を負い、「行政処分」を受ける可能性がありますが、「社会的責任」という法的責任の分類はありません。"
+4,"航空機と無人航空機の進路が交差し、又は接近する場合の対応として正しいものはどれか。", "無人航空機は進路を維持し、航空機側が回避する。", "無人航空機側が回避する行動をとる。", "先にその空域にいた方が優先される。",2,"航空機と無人航空機との間では、航空機の航行の安全を確保するため、無人航空機側が回避する義務があります。"
+5,"操縦者の基本的な責任として、最も重要なものはどれか。", "飛行を計画通りに完了させること。", "飛行を安全に成し遂げること。", "機体を損傷させずに帰還させること。",2,"操縦者の最も基本的な責任は、飛行の全体にわたって安全を確保し、飛行を安全に成し遂げることです。"
+6,"飛行計画の作成に関する記述として、正しいものはどれか。", "飛行経験のある場所では、計画の作成は省略してもよい。", "緊急着陸地点や安全な待機場所も計画に含めておく。", "計画はドローン情報基盤システムに必ず事後通報する。",2,"万が一の事態に備え、緊急着陸地点や安全にホバリング・旋回ができる場所をあらかじめ設定しておくなど、対策を考えておく必要があります。"
+7,"事故により死傷者が発生した場合、操縦者が問われる可能性がある刑事責任はどれか。", "業務上過失致死傷", "器物損壊", "航空法違反",1,"衝突や墜落により死傷者が発生した場合、事故の内容によっては「業務上過失致死傷」などの刑事責任を負う場合があります。"
+8,"無人航空機の保険に関する記述として、正しいものはどれか。", "自動車の自賠責保険と同様に、全ての機体で加入が義務付けられている。", "全て任意保険だが、万一の場合に備え、加入が推奨されている。", "保険は機体の損害を補償するものに限られる。",2,"無人航空機の保険はすべて任意保険ですが、万一の金銭的負担を考慮し、自身の使用実態に即した保険への加入が推奨されています。"
+9,"飛行前の機体点検について、適切な行動はどれか。", "軽微な異常であれば、飛行後にまとめて整備する。", "気になるところがあれば、必ず整備してから飛行を開始する。", "メーカー指定の定期点検のみ行えば、飛行前点検は不要である。",2,"飛行前には必ず機体の点検を行い、少しでも気になるところがあれば、安全のために必ず整備をしてから飛行を開始しなければなりません。"
+10,"飛行中の監視について、最も重要な心構えはどれか。", "衝突防止装置を搭載しているため、目視での監視は補助的なものでよい。", "周囲の監視が最大の安全対策であると認識し、常に行う。", "補助者を配置すれば、操縦者は監視義務を免れる。",2,"衝突防止装置を過信せず、周囲の監視こそが最大の安全対策であるとされています。鳥などにも注意が必要です。"
+11,"特定飛行を行う際に、携帯が義務付けられていないものはどれか。", "技能証明書（保有している場合）", "飛行日誌", "機体の取扱説明書",3,"特定飛行を行う際には、技能証明書、飛行日誌、許可書・承認書などを携帯する必要がありますが、機体の取扱説明書の携帯は義務付けられていません。"
+12,"飛行後の対応として、不適切なものはどれか。", "飛行が終わった後、機体に不具合がないか点検する。", "特定飛行でなくても、飛行日誌に記録することが望ましい。", "バッテリーは次回の使用に備え、機体に取り付けたまま保管する。",3,"飛行終了後は、機体やバッテリー等を安全な状態で、適切な場所に保管する必要があります。バッテリーを機体に入れたままにするのは危険です。"
+13,"事故が発生した際に、まず最初に行うべきことは何か。", "事故原因を究明するため、飛行ログを確保する。", "人の安全確認（ケガの有無や程度の確認）を第一に行う。", "機体の破損状況を確認し、回収する。",2,"事故が起きた際は、何よりもまず人の安全確認を第一に行動することが求められます。"
+14,"操縦者の服装として、推奨されないものはどれか。", "動きやすい服装", "素肌の露出が多い服装", "関係者であることが分かりやすい服装",2,"安全のため、頭部を含め素肌の露出が少ない服装が推奨されます。必要に応じてヘルメットや保護具も準備します。"
+15,"操縦者の体調管理について、間違っているものはどれか。", "前日に十分な睡眠を取ることが望ましい。", "疲労が蓄積した状態でも、短時間の飛行なら問題ない。", "アルコール等の摂取に関する注意事項を守る。",2,"睡眠不足や疲労が蓄積した状態での操縦は、注意力が散漫になり事故の原因となるため、絶対に行ってはなりません。"
+16,"飛行中に天候が悪化しそうになった場合の判断として、最も適切なものはどれか。", "計画通り飛行を継続し、素早く帰還させる。", "危険を乗り越える良い訓練だと考え、飛行を続ける。", "ただちに帰還させるか、緊急着陸させるなど安全を第一に判断する。",3,"飛行中は気象の変化に注意し、天候が悪化しそうになれば、安全を第一に考え、飛行を中止して帰還・着陸させる判断が必要です。"
+17,"飛行計画の通報について、正しい記述はどれか。", "飛行計画は、必ず飛行前に通報しなければならない。", "事前に通報することが困難な場合には、事後に通報してもよい。", "レクリエーション目的の飛行では、通報は不要である。",2,"飛行計画はドローン情報基盤システムに事前に通報することが原則ですが、やむを得ない場合には事後通報も認められています。"
+18,"事故等が発生し、国土交通大臣への報告が必要となるケースに含まれないものはどれか。", "飛行中に機体を見失った場合（紛失）。", "プロペラが破損したが、墜落はしなかった場合。", "第三者が所有する物件を損傷させた場合。",2,"人の死傷、第三者の物件の損傷、機体の紛失、航空機との衝突・接近事案が発生した場合には報告義務がありますが、機体の一部の破損だけでは報告義務の対象となりません。"
+19,"補助者を配置する場合の注意点として、適切なものはどれか。", "操縦者との連絡手段は、大声で呼びかけるだけで十分である。", "役割を事前に確認し、安全確認ができる体制を確保する。", "補助者は操縦経験がなくても誰でもよい。",2,"補助者を配置する場合は、その役割を事前に必ず確認し、操縦者と確実に連絡が取れる手段を確保するなど、安全な体制を整えておく必要があります。"
+20,"飛行させる場所ごとのルールについて、正しい考え方はどれか。", "国の法令さえ守っていれば、地域のルールに従う必要はない。", "一般社会通念上のマナーを守り、モラルのある飛行を行う。", "騒音は無人航空機の特性上、気にする必要はない。",2,"法令遵守はもちろんのこと、飛行場所ごとのルールやマナーを守り、騒音など周囲へ配慮したモラルある飛行が求められます。"
+21,"第三者に対する操縦者の責任として、適切な行動はどれか。", "第三者が容易に近づくことのないような飛行経路を選択する。", "高度な操縦技術を見せることで、第三者に安心感を与える。", "第三者のいる場所の近くで、低空飛行を行う。",1,"第三者や関係者に危険を感じさせないよう、常に安全を意識し、人が容易に近づけない飛行経路を選択するなどの配慮が必要です。"
+22,"技能証明の効力の停止期間として、定められていないものはどれか。", "3月", "9月", "1年",2,"航空法違反などがあった場合の行政処分として、技能証明の効力停止期間は1年、6月、3月のいずれかと定められています。"
+23,"飛行日誌の記載について、正しいものはどれか。", "特定飛行を行った場合のみ、記載が義務付けられている。", "特定飛行に該当しない飛行では、記載してはならない。", "飛行日誌は必ず紙の様式で保管しなければならない。",1,"特定飛行を行った場合には、飛行日誌への記載が義務付けられています。特定飛行以外でも記載が望ましいとされています。また、様式は紙または電子データで構いません。"
+24,"墜落した機体への対応として、正しいものはどれか。", "プロペラが回転していても、速やかに機体を回収する。", "バッテリーの発火等の危険がないか確認し、電源を切るなどの措置を講ずる。", "原因究明のため、機体には一切触れずに専門家の到着を待つ。",2,"機体が墜落した場合、周囲への二次被害を防ぐため、バッテリーの発火などに注意し、通電している場合は電源を切るなど速やかな措置が必要です。プロペラ回転中は不用意に近づいてはいけません。"
+25,"飛行予定地域の情報収集として、必要性が低いものはどれか。", "日出や日没の時刻", "その地域の観光名所や名産品", "緊急用務空域や飛行自粛要請空域の情報",2,"安全な飛行のためには、日出没時刻、標高、障害物、各種制限空域などの情報を収集する必要がありますが、観光名所や名産品の情報は直接的な安全管理には関連しません。"
+26,"「準備を怠らない」という心得について、その理由として最も適切なものはどれか。", "無人航空機の事故の多くは、事前の準備不足が原因となっているから。", "準備をすることで、より高度な飛行技術を披露できるから。", "準備不足は、機体のバッテリー消費を早める原因となるから。",1,"無人航空機の事故は、飛行前の様々な準備不足が直接的または間接的な原因となっていることが多いため、事前の準備を怠らないことが強く求められます。"
+27,"操縦者が持つべき「勇気」として、本文中で言及されているものはどれか。", "多少の悪天候でも飛行をやり遂げる勇気。", "計画を中止したり、途中で帰還させたりする勇気。", "新しい飛行技術に果敢に挑戦する勇気。",2,"無理をせず、危険を事前に回避するために、計画の中止や引き返す「勇気を持つ」ことの重要性が述べられています。"
+28,"連絡体制の確保について、正しいものはどれか。", "飛行中は操縦に集中するため、連絡手段は持たない方がよい。", "空港事務所等の関係機関と常に連絡がとれる体制を確保する。", "連絡手段は携帯電話に限られており、トランシーバーなどは使用できない。",2,"飛行の際には、空港事務所などの関係機関と常に連絡がとれるよう、通話可能範囲を確認した携帯電話などを準備し、連絡体制を確保しておく必要があります。"
+29,"飛行後の点検と保管について、適切なものはどれか。", "飛行後は必ず機体を分解し、部品ごとに保管する。", "次回の飛行に備え、機体の手入れをして適切な場所に保管する。", "異常が見つかった場合は、次の飛行前に自分で修理を試みる。",2,"飛行が終わった後には、機体に不具合がないか等を点検し、使用後の手入れをして次回の飛行に備え、安全な状態で適切に保管することが重要です。"
+30,"事故を起こした場合の通報先として、不適切なものはどれか。", "警察署", "消防署", "購入した販売店",3,"人の死傷や物件の損傷など、事故の内容に応じて直ちに警察署、消防署、その他必要な機関等へ連絡するとともに、国土交通大臣への報告が必要です。販売店への連絡は義務ではありません。"
+31,"無人航空機の準備に関する考え方として、最も適切なものはどれか。","業務のための飛行では準備が重要だが、レクリエーション目的なら省略してもよい。","事故の多くは準備不足が原因であり、目的を問わず事前の準備を怠らない。","最新の機体は安全機能が充実しているため、準備は簡略化できる。",2,"レクリエーション目的であっても、業務目的であっても、無人航空機の事故は準備不足が原因となることが多いため、事前の準備を怠ってはなりません。"
+32,"操縦者が飛行中に危険を察知した場合の心構えとして、より大切とされていることは何か。","危険な状況に陥る前にそれを察知し、回避すること。","危険な状況に陥った際に、適切に対応できる能力。","どのような危険な状況でも、計画を完遂する精神力。",1,"危険な状況で適切に対応できる能力も必要ですが、それ以上に、危険な状況になる前にそれを察知して回避することの方が操縦者としてより大切であるとされています。"
+33,"補助者の役割について、不適切なものはどれか。","操縦者と事前に役割分担や連絡方法を確認しておく。","飛行中は周囲を監視し、操縦者に情報を伝える。","最終的な安全確認の責任は補助者が負う。",3,"飛行の全体にわたって安全を確保する責任は、最終的に操縦者が負います。補助者はあくまで操縦の補助を行う役割です。"
+34,"航空法への違反があった場合に行われる行政処分として、本文中に記載のないものはどれか。","技能証明の効力の停止","技能証明の講習の追加受講","文書警告",2,"行政処分として、技能証明の取消、効力の停止（1年、6月、3月）、文書警告、口頭注意が挙げられていますが、追加講習の受講は記載されていません。"
+35,"飛行後の飛行日誌への記載について、最も適切なものはどれか。","特定飛行を行った場合は、遅滞なく飛行日誌に記載する。","飛行日誌への記載は、全ての飛行で任意となっている。","リスクを感じた点などの記録は、不要である。",1,"特定飛行を行った場合は、飛行記録、日常点検記録、点検整備記録を遅滞なく飛行日誌に記載する義務があります。"
+36,"飛行予定地域の調査項目として、本文中で例示されていないものはどれか。","標高（海抜高度）","離着陸する場所の状況","その地域の電波状況",3,"飛行予定地域の調査項目として、標高、障害物、離着陸場所、人の通行状況などが挙げられていますが、電波状況は本文中に明記されていません。（ただし、実務上は重要です）"
+37,"第三者賠償責任保険への加入が求められる飛行として、本文中で言及されているものはどれか。","全ての特定飛行","カテゴリーⅡ飛行のうち、レベル3.5飛行など一部の飛行","業務として行う全ての飛行",2,"全ての保険は任意加入が基本ですが、カテゴリーⅡ飛行のうち一部の飛行（レベル3.5飛行など）にあたっては、十分な補償が可能な第三者賠償責任保険への加入が求められます。"
+38,"操縦者の服装について、特に推奨されている保護具はどれか。","耐火スーツ","ヘルメットや保護メガネ","防寒着",2,"動きやすく肌の露出の少ない服装を基本とし、必要に応じてヘルメットや保護メガネなどの保護具を準備することが推奨されています。"
+39,"飛行中に機体が墜落してしまった場合の対応として、まず考慮すべきことは何か。","機体の回収を最優先し、破損状況を確認する。","地上交通への支障やバッテリー発火など、周囲への危険を防止する措置。","すぐに保険会社へ連絡し、指示を仰ぐ。",2,"人の安全確保の次に、墜落した機体による二次災害（交通への支障、バッテリー発火など）を防ぐための措置を速やかに講じる必要があります。"
+40,"技能証明の効力が「取消」になるのは、どのような場合か。","航空法への違反や、非行又は重大な過失があった場合。","軽微なルール違反を繰り返した場合。","飛行日誌の記載を一度だけ忘れた場合。",1,"航空法への違反や、無人航空機を飛行させるにあたり非行又は重大な過失があった場合に、技能証明の効力の取消という最も重い行政処分の対象となることがあります。"
+41,"飛行前の気象情報の収集について、適切な行動はどれか。","前日に確認した天気予報を信じ、当日の確認は省略する。","飛行直前に、最新の天気、風向、警報などを収集する。","晴れていれば、風が強くても飛行して問題ない。",2,"天候は変わりやすいため、必ず飛行前に最新の気象情報（天気、風向、警報、注意報等）を収集する必要があります。"
+42,"口頭により飛行の許可等を受け、まだ許可書が交付されていない場合の特定飛行で、求められる対応は何か。","許可書が届くまで飛行はできない。","許可等の年月及び番号を回答できるようにしておく。","許可を出した担当者の名前を覚えておく。",2,"口頭で許可を受けた場合、許可書が未交付でも、許可年月日と番号を答えられるように準備しておくことで、携帯義務を果たしていると見なされます。"
+43,"事故の原因究明と再発防止のために、事故後に残すべきものは何か。","飛行ログ等の記録","現場の目撃者の証言メモ","破損した機体の部品",1,"事故の原因究明や再発防止のため、飛行ログ等の客観的な記録を残すことが重要であるとされています。"
+44,"「無理をしない」という心得に関する記述として、正しいものはどれか。","自然を侮らず、謙虚な気持ちでいること。","自身の技術を過信し、挑戦的な飛行を行うこと。","計画したことは、何があっても最後までやり遂げること。",1,"「無理をしない」とは、自然を侮らず、謙虚な気持ちで計画の中止や帰還の勇気を持つことを指します。"
+45,"地方公共団体が定めるルールについて、操縦者はどのように対応すべきか。","国の法律が優先されるため、従う必要はない。","条例や規則で飛行が制限されている場合があるため、情報を収集し遵守する。","条例は努力義務なので、無視しても罰則はない。",2,"国の航空法とは別に、地域によっては地方公共団体が条例などで飛行を制限している場合があるため、事前に情報を収集し、そのルールに従う必要があります。"
+46,"無人航空機を飛行させる際の「マナー」に関する記述として、適切なものはどれか。","飛行に際しては、騒音の発生に注意を払う。","珍しい機体を見せるため、人の多い場所でデモ飛行を行う。","法律で禁止されていなければ、どこで飛ばしても問題ない。",1,"法律やルールだけでなく、騒音に注意するなど、一般社会通念上のマナーを守り、モラルある飛行を行うことが求められます。"
+47,"民事責任とは、どのような責任のことか。","国から懲役や罰金を科されること。","飛行許可を取り消されること。","事故の被害者に対して、損害賠償を行うこと。",3,"民事責任とは、事故によって他人に与えた損害を賠償する責任のことで、民法に基づく「損害賠償責任」を指します。"
+48,"衝突防止装置を搭載する機体を操縦する際の心構えとして、正しいものはどれか。","装置を過信せず、あくまで補助的なものと考える。","装置が作動している限り、目視による監視は不要である。","装置は全ての障害物を検知できるため、安心してよい。",1,"衝突防止装置は万能ではなく、鳥などの小さな物体や特定の状況では検知できない可能性があるため、過信せずに目視による監視を徹底することが重要です。"
+49,"飛行後の点検整備記録について、最も適切な記述はどれか。","特定飛行を行った場合、飛行日誌に記載する必要がある。","異常がなければ、記録する必要はない。","記録はメーカーの技術者のみが行うことができる。",1,"特定飛行を行った場合は、飛行記録、日常点検記録とともに、点検整備記録も遅滞なく飛行日誌に記載する義務があります。"
+50,"「社会に対する操縦者の責任」とは、具体的にどのようなことか。","飛行を開始してから終了するまで、全ての安全確保の対策を実施する責任。","常に最新の機体を使用する責任。","無人航空機の技術発展に貢献する責任。",1,"操縦者は飛行の開始から終了まで、安全を確保するための全ての対策を自ら実施する必要があり、その全責任を負っていることを自覚しなければなりません。"
+51,"補助者との情報共有に関する配慮として、適切なものはどれか。","状況把握における誤解や伝達の遅れがないように、事前に方法を確認しておく。","操縦に集中するため、飛行中の会話は極力避ける。","重要な情報のみを伝えるようにし、些細なことは伝えない。",1,"補助者とは、情報の共有方法を事前に確認し、状況把握の誤解や伝達遅延が生じないように配慮することが安全上重要です。"
+52,"飛行日誌に、今後の飛行に備えた記録を行うことが望ましいのはどのような場合か。","計画通りに完璧な飛行ができた場合。","リスクに対する対応が不十分だと感じた場合。","飛行時間が非常に短かった場合。",2,"特定飛行の記録とは別に、飛行中にリスクへの対応が不十分だと感じた点などを記録しておくことは、将来の安全な飛行に繋がるため望ましいとされています。"
+53,"プロペラが回転している墜落機体への対応として、正しいものはどれか。","回転が弱まるのを待ってから近づく。","不用意に機体に接近せず、十分に注意する。","手でプロペラを止めてから電源を切る。",2,"プロペラが回転している状態は非常に危険です。不用意に接近せず、安全が確保できるまで十分に注意を払う必要があります。"
+54,"無人航空機の事故や重大インシデントに関する報告先として、適切なものはどれか。","警察署、消防署、国土交通大臣など、事案に応じた機関。","製造メーカーのお客様相談室。","加入している保険会社の事故受付センターのみ。",1,"事故の内容に応じ、直ちに警察署や消防署、その他必要な機関に連絡するとともに、国土交通大臣への報告義務があります。"
+55,"「操縦者としての自覚」に関する記述として、最も重要な要素はどれか。","常に人の安全を守ることを第一に考えること。","飛行の楽しさを多くの人と共有すること。","機体を改造し、性能を向上させること。",1,"操縦者としての自覚の根幹は、あらゆる状況下で常に「人の安全」を最優先で考えることにあります。"
+56,"どんな場合に飛行計画を立てる必要があるか。","業務で飛行する場合のみ。","近所を飛行するときや、飛行経験のある場所を飛行する場合も含む、全ての飛行。","10分以内の短いテスト飛行の場合は不要。",2,"飛行場所や目的、時間の長短にかかわらず、無人航空機を飛行させる際は必ず計画を立てる必要があります。"
+57,"アルコール等の影響下で操縦してはならない理由として、最も適切なものはどれか。","注意力が散漫になり、判断力が低下するなど事故の原因となるから。","バッテリーの消費が早くなるから。","電波の送受信に影響が出るから。",1,"アルコールや薬物の影響は、正常な判断力を低下させ、注意力を散漫にさせるなど、安全運航に重大な支障をきたし、事故の直接的な原因となります。"
+58,"飛行後のバッテリーの保管方法として、適切なものはどれか。","満充電の状態で保管する。","機体やプロペラと一緒に、専用ケースで安全な場所に保管する。","次回すぐに使えるように、充電器に接続したままにする。",2,"機体やバッテリーは、安全な状態で、適切な場所に保管する必要があります。満充電や過放電状態での長期保管、充電し続けることはバッテリーの劣化や事故に繋がります。"
+59,"操縦者が「刑事責任」を負う可能性があるのは、どのような場合か。","衝突や墜落により、第三者の建物を損傷させた場合。","衝突や墜落により、死傷者が発生した場合。","無許可で特定飛行を行った場合。",2,"事故の内容により「業務上過失致死傷」などに問われる場合があり、これは死傷者が発生した際に適用される可能性がある刑事責任です。物件の損傷は主に民事責任、無許可飛行は行政処分や罰金の対象です。"
+60,"飛行のルールについて、法令以外に遵守すべきものとして本文中で挙げられているものはどれか。","SNS上で推奨されている飛行テクニック。","地域の特性に応じたルールや社会通念上のマナー。","製造メーカーが推奨する飛行パターン。",2,"法令や条例に定められたルールを守ることはもちろん、その地域限定のルールや、社会一般の常識であるマナーについても遵守することが求められます。"
+        `;
+
+        // クイズの状態を管理する変数
+        let allQuestions = [];
+        let quizQuestions = [];
+        let userAnswers = [];
+        let currentQuestionIndex = 0;
+        let score = 0;
+        const QUIZ_LENGTH = 20;
+        const TIME_LIMIT = 12 * 60; // 12 minutes in seconds
+
+        // タイマー関連の変数
+        let timer;
+        let timeLeft = TIME_LIMIT;
+        let quizActive = false;
+        
+        // CSVをパースしてオブジェクトの配列に変換する関数
+        function parseCSV(csv) {
+            const lines = csv.trim().split('\n');
+            const headers = lines[0].split(',').map(h => h.replace(/"/g, ''));
+            const data = [];
+            for (let i = 1; i < lines.length; i++) {
+                const values = lines[i].match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g).map(v => v.replace(/"/g, '').trim());
+                if (values.length === headers.length) {
+                    const obj = {};
+                    for (let j = 0; j < headers.length; j++) {
+                        obj[headers[j]] = values[j];
+                    }
+                    data.push(obj);
+                }
+            }
+            return data;
+        }
+
+        // 配列をシャッフルする関数（Fisher-Yatesアルゴリズム）
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+        
+        // タイマーを更新する関数
+        function updateTimer() {
+            timeLeft--;
+            const minutes = Math.floor(timeLeft / 60);
+            const seconds = timeLeft % 60;
+            timerDisplay.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+
+            if (timeLeft <= 0) {
+                quizActive = false;
+                clearInterval(timer);
+                showResult(true); // 時間切れで結果表示
+            }
+        }
+
+        // クイズを開始する関数
+        function startQuiz() {
+            // 状態をリセット
+            currentQuestionIndex = 0;
+            score = 0;
+            userAnswers = [];
+            timeLeft = TIME_LIMIT;
+            quizActive = true;
+            document.body.classList.remove('results-active');
+            timeUpMessage.classList.add('hidden');
+            reviewContainer.innerHTML = '';
+            
+            // 全問題からランダムに20問を抽出
+            quizQuestions = shuffleArray([...allQuestions]).slice(0, QUIZ_LENGTH);
+            
+            // 画面切り替え
+            startScreen.classList.add('hidden');
+            resultScreen.classList.add('hidden');
+            quizScreen.classList.remove('hidden');
+            
+            // タイマーを開始
+            timerDisplay.textContent = "12:00";
+            clearInterval(timer);
+            timer = setInterval(updateTimer, 1000);
+
+            // 最初の問題を表示
+            displayQuestion();
+        }
+
+        // 問題を表示する関数
+        function displayQuestion() {
+            // 現在の問題データを取得
+            const question = quizQuestions[currentQuestionIndex];
+            
+            // UIを更新
+            questionNumberEl.textContent = `第 ${currentQuestionIndex + 1} 問`;
+            progressDisplay.textContent = `${currentQuestionIndex + 1} / ${QUIZ_LENGTH}`;
+            questionTextEl.textContent = question.問題文;
+            
+            // 選択肢コンテナをクリア
+            optionsContainer.innerHTML = '';
+            
+            // 選択肢を作成してシャッフル
+            const options = [
+                { text: question.選択肢1, isCorrect: question.正答番号 === '1' },
+                { text: question.選択肢2, isCorrect: question.正答番号 === '2' },
+                { text: question.選択肢3, isCorrect: question.正答番号 === '3' },
+            ];
+            const shuffledOptions = shuffleArray(options);
+
+            // 選択肢ボタンを生成
+            shuffledOptions.forEach(option => {
+                const button = document.createElement('button');
+                button.textContent = option.text;
+                button.classList.add('option-btn', 'w-full', 'p-4', 'border-2', 'rounded-lg', 'text-left', 'bg-white', 'hover:bg-gray-100', 'focus:outline-none', 'focus:ring-2', 'focus:ring-blue-400');
+                button.dataset.correct = option.isCorrect;
+                button.addEventListener('click', handleOptionClick);
+                optionsContainer.appendChild(button);
+            });
+        }
+
+        // 選択肢がクリックされたときの処理
+        function handleOptionClick(e) {
+            if (!quizActive) return; // クイズが終了していたら何もしない
+
+            const selectedButton = e.target;
+            const isCorrect = selectedButton.dataset.correct === 'true';
+
+            // スコアを更新
+            if (isCorrect) {
+                score++;
+            }
+            
+            // 解答を記録
+            userAnswers.push({
+                question: quizQuestions[currentQuestionIndex],
+                selectedAnswer: selectedButton.textContent,
+                isCorrect: isCorrect
+            });
+
+            // 次の問題へ
+            currentQuestionIndex++;
+            if (currentQuestionIndex < QUIZ_LENGTH) {
+                displayQuestion();
+            } else {
+                quizActive = false;
+                showResult(false); // 全問解答で結果表示
+            }
+        }
+        
+        // 結果を表示する関数
+        function showResult(isTimeUp) {
+            quizActive = false;
+            clearInterval(timer); // タイマーを停止
+            document.body.classList.add('results-active');
+            quizScreen.classList.add('hidden');
+            resultScreen.classList.remove('hidden');
+            
+            if (isTimeUp) {
+                timeUpMessage.classList.remove('hidden');
+            }
+
+            // 解答時間を計算
+            const timeSpent = TIME_LIMIT - timeLeft;
+            const minutesSpent = Math.floor(timeSpent / 60);
+            const secondsSpent = timeSpent % 60;
+            totalTimeSpentEl.textContent = `${minutesSpent}分 ${secondsSpent}秒`;
+
+            // 平均回答時間を計算
+            const questionsAnswered = userAnswers.length;
+            if (questionsAnswered > 0) {
+                const averageSeconds = Math.round(timeSpent / questionsAnswered);
+                averageTimeEl.textContent = `約 ${averageSeconds} 秒 / 問`;
+            } else {
+                averageTimeEl.textContent = '---';
+            }
+            
+            finalScoreEl.textContent = score;
+            
+            let message = '';
+            const percentage = (score / QUIZ_LENGTH) * 100;
+            if (percentage >= 90) {
+                message = '素晴らしい！完璧な知識です！';
+            } else if (percentage >= 70) {
+                message = '優秀です！この調子で頑張りましょう。';
+            } else if (percentage >= 50) {
+                message = 'まずまずです。苦手な部分を復習しましょう。';
+            } else {
+                message = 'もう少し頑張りましょう。繰り返し挑戦することが大切です。';
+            }
+            resultMessageEl.textContent = message;
+
+            // 解答レビューを生成
+            displayReview();
+        }
+
+        // 解答レビューを生成して表示する関数
+        function displayReview() {
+            reviewContainer.innerHTML = ''; // コンテナをクリア
+            userAnswers.forEach((answer, index) => {
+                const q = answer.question;
+                const correctAnswerText = q[`選択肢${q.正答番号}`];
+
+                const reviewBlock = document.createElement('div');
+                reviewBlock.classList.add('p-4', 'rounded-lg', 'border-l-4', 'bg-gray-50');
+                reviewBlock.classList.add(answer.isCorrect ? 'review-correct' : 'review-incorrect');
+
+                let optionsHTML = `
+                    <p class="p-2 rounded-md correct-answer"><strong>正解: </strong>${correctAnswerText}</p>
+                `;
+                if (!answer.isCorrect) {
+                    optionsHTML = `
+                        <p class="p-2 rounded-md user-answer"><strong>あなたの解答: </strong>${answer.selectedAnswer}</p>
+                        <p class="p-2 rounded-md correct-answer mt-2"><strong>正解: </strong>${correctAnswerText}</p>
+                    `;
+                }
+
+                reviewBlock.innerHTML = `
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-bold text-lg">第 ${index + 1} 問</h3>
+                        ${answer.isCorrect 
+                            ? '<span class="text-green-500 font-bold flex items-center"><i class="fas fa-check-circle mr-2"></i>正解</span>' 
+                            : '<span class="text-red-500 font-bold flex items-center"><i class="fas fa-times-circle mr-2"></i>不正解</span>'}
+                    </div>
+                    <p class="font-semibold mb-4">${q.問題文}</p>
+                    <div class="space-y-2 mb-4">
+                        ${optionsHTML}
+                    </div>
+                    <div class="mt-4 pt-4 border-t">
+                        <p class="font-bold">解説:</p>
+                        <p>${q.解説}</p>
+                    </div>
+                `;
+                reviewContainer.appendChild(reviewBlock);
+            });
+        }
+
+        // イベントリスナーの設定
+        startBtn.addEventListener('click', startQuiz);
+        restartBtn.addEventListener('click', startQuiz);
+
+        // 初期化処理
+        window.onload = () => {
+            allQuestions = parseCSV(csvData);
+        };
+
+    </script>
+</body>
+</html>
